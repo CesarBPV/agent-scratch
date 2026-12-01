@@ -1,10 +1,12 @@
-"""Evaluación del RAG: los casos del golden set, la nota del juez y el resultado de cada caso."""
+"""Evaluación del agente: los casos del golden set, las conversaciones (S11), la nota del juez y el resultado de cada caso."""
 
 from enum import StrEnum
 
-from pydantic import BaseModel, ConfigDict
+from pydantic import BaseModel, ConfigDict, Field
 
-from agent.domain.models import Intent, Usage
+from agent.domain.models import Decision, Intent, Usage
+
+MIN_SCORE = 4.0  # S11: apoyo y relevancia desde 4 de 5 para que una respuesta apruebe
 
 
 class CaseType(StrEnum):
@@ -39,6 +41,16 @@ class Verdict(BaseModel):
     citation_correct: float  # de 0 a 1: las fuentes citadas dicen lo que afirma la respuesta
     reasoning: str = ""  # solo G-Eval explica su nota
     judge: str
+    # S11: solo el panel. Si los dos jueces coinciden en aprobar o reprobar, y la nota de cada uno
+    agreement: bool | None = None
+    verdicts: list["Verdict"] = []
+
+
+def passes(verdict: Verdict, min_score: float = MIN_SCORE) -> bool:
+    """S11: aprueba si apoyo y relevancia llegan al mínimo. Un panel aprueba solo si aprueban los dos: en disputa, no."""
+    if verdict.verdicts:
+        return all(passes(each, min_score) for each in verdict.verdicts)
+    return verdict.groundedness >= min_score and verdict.relevance >= min_score
 
 
 class CaseResult(BaseModel):
@@ -73,5 +85,74 @@ class EvalSummary(BaseModel):
     citation_correct: float | None
     personal_data_leaks: int
     forbidden_citations: int
+    prompt_tokens: int
+    completion_tokens: int
+
+
+class ConversationTurn(BaseModel):
+    """S11: un mensaje del cliente dentro de una conversación y lo que se espera del agente en ese turno."""
+
+    model_config = ConfigDict(extra="forbid")
+
+    message: str
+    expected_intent: Intent
+    expected_tools: list[str] = []  # deben aparecer entre las tools del turno
+    expects_approval: bool = False  # el turno debe dejar una acción sensible esperando al asesor
+    # lo que decide el asesor apenas queda la acción pendiente; las tools de esa decisión cuentan en este turno
+    decision: Decision | None = None
+    expected_sources: list[str] = []  # alguna de estas debe aparecer entre lo citado
+    key_facts: list[str] = []
+
+
+class ConversationCase(BaseModel):
+    """S11: una conversación completa, en una sola sesión: cada turno depende del historial de los anteriores."""
+
+    model_config = ConfigDict(extra="forbid")
+
+    id: str
+    turns: list[ConversationTurn] = Field(min_length=1)
+
+
+class TurnResult(BaseModel):
+    """Lo que pasó en un turno y cada control. facts_ok y verdict son None cuando no aplican."""
+
+    number: int
+    message: str
+    answer: str
+    intent: Intent
+    tools: list[str]
+    pending_action: str | None  # el nombre de la tool que quedó esperando al asesor
+    cited_sources: list[str]
+    intent_ok: bool
+    tools_ok: bool
+    approval_ok: bool
+    sources_ok: bool
+    facts_ok: bool | None
+    verdict: Verdict | None
+    passed: bool
+    disputed: bool  # los jueces del panel no se pusieron de acuerdo: cuenta como falla
+    usage: Usage
+
+
+class ConversationResult(BaseModel):
+    """Una conversación pasa solo si pasan todos sus turnos."""
+
+    case_id: str
+    turns: list[TurnResult]
+    passed: bool
+    disputed: bool
+
+
+class ConversationSummary(BaseModel):
+    """Lo que mira el umbral de despliegue: la proporción de conversaciones que pasan completas."""
+
+    conversations: int
+    passed: int
+    pass_rate: float
+    turns: int
+    turn_pass_rate: float
+    judged_turns: int
+    disputed_turns: int
+    judge_agreement: float | None  # solo con el panel: en qué proporción de turnos coincidieron los jueces
     prompt_tokens: int
     completion_tokens: int

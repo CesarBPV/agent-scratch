@@ -26,6 +26,7 @@ from agent.infrastructure.config.settings import (
 )
 from agent.infrastructure.evaluation.decision_judge import DecisionJudge
 from agent.infrastructure.evaluation.geval_judge import GEvalJudge
+from agent.infrastructure.evaluation.panel_judge import PanelJudge
 from agent.infrastructure.llm.agent_framework_runtime import AgentFrameworkRuntime
 from agent.infrastructure.llm.credentials import build_credential
 from agent.infrastructure.llm.foundry_chat_model import FoundryChatModel
@@ -157,6 +158,8 @@ def build_judge(settings: Settings, kind: JudgeKind | None = None) -> Judge:
             _require_endpoint(foundry)
             credential = build_credential(foundry.auth_provider, foundry.api_key)
             return DecisionJudge(foundry.endpoint, credential, foundry.decision_deployment, foundry.timeout_s)
+        case JudgeKind.PANEL:  # S11: los mismos dos jueces de S5, cada uno armado por su propia rama
+            return PanelJudge(build_judge(settings, JudgeKind.AZURE_EVALUATION), build_judge(settings, JudgeKind.LOCAL))
 
 
 def build_runtime(settings: Settings) -> AgentRuntime | None:

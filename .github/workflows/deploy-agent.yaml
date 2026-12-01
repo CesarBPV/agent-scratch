@@ -6,6 +6,9 @@
 # de GitHub (un job con `environment:` emite otro sujeto OIDC y el login fallaría).
 # Variables del repositorio (Settings > Secrets and variables > Actions > Variables): ver devops/DESPLIEGUE.md.
 # Si ACR_LOGIN_SERVER no está definida, solo corre el job de tests.
+# S11: si DOMAIN está definida, el job evaluate revisa el reporte versionado (evals/reports/<DOMAIN>.json) y frena el
+# despliegue si no pasa el umbral, si tiene regresiones o si no corresponde al código. No llama a los jueces: la
+# identidad del CI solo puede desplegar, no leer datos de Azure. El capitán genera el reporte en la rama del equipo.
 name: deploy-agent
 
 on:
@@ -32,9 +35,23 @@ jobs:
           docker build -f devops/Dockerfile --target test -t agent:test .
           docker run --rm agent:test
 
+  evaluate:
+    # S11: el umbral de calidad. Solo lee el reporte y el código: sin login a Azure.
+    # Solo en lo que va a main (el PR del capitán y el merge): los PR de cada integrante hacia equipo-NN no traen reporte.
+    needs: test
+    if: vars.DOMAIN != '' && (github.base_ref == 'main' || github.ref == 'refs/heads/main')
+    runs-on: ubuntu-latest
+    env:
+      DOMAIN: ${{ vars.DOMAIN }}
+    steps:
+      - uses: actions/checkout@v4
+      - uses: astral-sh/setup-uv@v6
+      - name: Revisar el reporte de evaluación (umbral, regresiones y vigencia)
+        run: uv run eval --check --fail-under 0.8
+
   deploy:
     # Solo desde main (también si se lanza a mano): la credencial federada de Azure es solo de esa rama.
-    needs: test
+    needs: [test, evaluate]
     if: github.ref == 'refs/heads/main' && github.event_name != 'pull_request' && vars.ACR_LOGIN_SERVER != ''
     runs-on: ubuntu-latest
     permissions:

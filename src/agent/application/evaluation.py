@@ -5,7 +5,17 @@ from statistics import mean
 
 from agent.application.chat_service import ChatService
 from agent.application.redaction import contains_personal_data
-from agent.domain.evaluation import CaseResult, EvalSummary, GoldenCase
+from agent.domain.evaluation import (
+    CaseResult,
+    ConversationCase,
+    ConversationResult,
+    ConversationSummary,
+    ConversationTurn,
+    EvalSummary,
+    GoldenCase,
+    TurnResult,
+    passes,
+)
 from agent.domain.models import Intent
 from agent.domain.ports import Judge
 
@@ -51,6 +61,54 @@ class EvaluateAgent:
         )
 
 
+class EvaluateConversation:
+    """S11: caso de uso. Corre una conversación entera en una sola sesión, como un cliente real, y mide cada turno."""
+
+    def __init__(self, chat_service: ChatService, judge: Judge) -> None:
+        self.chat_service = chat_service
+        self.judge = judge
+
+    def run(self, case: ConversationCase) -> ConversationResult:
+        session_id = f"eval-{case.id}"
+        turns = [self._run_turn(session_id, number, turn) for number, turn in enumerate(case.turns, start=1)]
+        return ConversationResult(case_id=case.id, turns=turns, passed=all(turn.passed for turn in turns),
+                                  disputed=any(turn.disputed for turn in turns))
+
+    def _run_turn(self, session_id: str, number: int, expected: ConversationTurn) -> TurnResult:
+        turn = self.chat_service.handle(session_id, expected.message)
+        tools, usage = list(turn.tools), turn.usage
+        if expected.decision and turn.pending_action:  # el asesor decide en el acto, como lo haría en el chat
+            decided = self.chat_service.resolve(session_id, turn.pending_action.id, expected.decision)
+            tools, usage = tools + decided.tools, usage + decided.usage
+
+        tool_names = [result.call.name for result in tools]
+        cited = [citation.source for citation in turn.citations]
+        judged = expected.expected_intent is Intent.PRODUCT_QUESTION and bool(turn.hits)
+        verdict = self.judge.evaluate(expected.message, turn.hits, turn.reply.answer, turn.citations) if judged else None
+        checks = {
+            "intent_ok": turn.reply.intent is expected.expected_intent,
+            "tools_ok": set(expected.expected_tools) <= set(tool_names),
+            "approval_ok": (turn.pending_action is not None) == expected.expects_approval,
+            "sources_ok": bool(set(cited) & set(expected.expected_sources)) if expected.expected_sources else True,
+            "facts_ok": facts_found(turn.reply.answer, expected.key_facts) if expected.key_facts else None,
+        }
+        return TurnResult(
+            number=number,
+            message=expected.message,
+            answer=turn.reply.answer,
+            intent=turn.reply.intent,
+            tools=tool_names,
+            pending_action=turn.pending_action.name if turn.pending_action else None,
+            cited_sources=cited,
+            **checks,
+            verdict=verdict,
+            # un control que no aplica (None) no reprueba; un veredicto en disputa sí
+            passed=all(check is not False for check in checks.values()) and (verdict is None or passes(verdict)),
+            disputed=verdict is not None and verdict.agreement is False,
+            usage=usage,
+        )
+
+
 def facts_found(answer: str, key_facts: list[str]) -> bool:
     """Cada hecho clave aparece en la respuesta, sin importar mayúsculas, tildes ni signos."""
     return all(_normalize(fact) in _normalize(answer) for fact in key_facts)
@@ -58,7 +116,8 @@ def facts_found(answer: str, key_facts: list[str]) -> bool:
 
 def _normalize(text: str) -> str:
     without_accents = unicodedata.normalize("NFKD", text.lower()).encode("ascii", "ignore").decode()
-    return " ".join(re.sub(r"[^\w%/.,$-]+", " ", without_accents).split())
+    spaced = " ".join(re.sub(r"[^\w%/.,$-]+", " ", without_accents).split())
+    return re.sub(r"(?<=s/) | (?=%)", "", spaced)  # S11: "S/ 0.10" y "S/0.10", "6.5 %" y "6.5%" son el mismo dato
 
 
 def summarize(results: Sequence[CaseResult]) -> EvalSummary:
@@ -83,3 +142,22 @@ def _share(checks) -> float:
     """La proporción de controles que pasaron, sin contar los que no aplican (None)."""
     applicable = [check for check in checks if check is not None]
     return mean(applicable) if applicable else 0.0
+
+
+def summarize_conversations(results: Sequence[ConversationResult]) -> ConversationSummary:
+    turns = [turn for result in results for turn in result.turns]
+    verdicts = [turn.verdict for turn in turns if turn.verdict]
+    return ConversationSummary(
+        conversations=len(results),
+        passed=sum(result.passed for result in results),
+        pass_rate=_share(result.passed for result in results),
+        turns=len(turns),
+        turn_pass_rate=_share(turn.passed for turn in turns),
+        judged_turns=len(verdicts),
+        disputed_turns=sum(turn.disputed for turn in turns),
+        # None si no hubo panel: un solo juez no puede estar en desacuerdo
+        judge_agreement=_share(verdict.agreement for verdict in verdicts) if any(
+            verdict.agreement is not None for verdict in verdicts) else None,
+        prompt_tokens=sum(turn.usage.prompt_tokens for turn in turns),
+        completion_tokens=sum(turn.usage.completion_tokens for turn in turns),
+    )

@@ -35,6 +35,7 @@ RUN --mount=type=cache,target=/root/.cache/uv \
     uv sync --frozen --no-editable
 COPY tests ./tests
 COPY dev ./dev
+COPY evals ./evals
 CMD ["pytest", "-q", "-p", "no:cacheprovider"]
 
 
