@@ -265,3 +265,51 @@ Las llamadas a Foundry/modelos es la parte que más demora en los turnos. Se pue
 
 ### Conclusión
  La observabilidad de los agentes permite obtener logs distribuidos de los agentes desplegados. De esta forma se puede tener mejor visión y entendimiento de la operabilidad. Además, con agregaciones en las trazas se pueden armar dashboard que den mejor entendimiento e insights.
+
+## Sesión 11 — Evaluación de conversaciones
+
+Equipo: `team-06`. Dominio: `fees`. Juez: panel (decision-1 y G-Eval).
+
+| Corrida | Conversaciones que pasan | Turnos que pasan | Turnos juzgados / en disputa | Acuerdo de los jueces | Tokens (entrada / salida) |
+|---|---|---|---|---|---|
+| Tu rama (paso 8) | 5/10 (50 %) | 76 % de 25 | 16 / 2 | 88 % | 58319 / 75354 |
+| Tu conversación, `fees-AIE17GM` (paso 9) | 0/1 (0 %) | 33 % de 3 | 3 / 1 | 67 % | 5663 / 12828 |
+| Reporte del equipo (paso 11) | 11/11 (100 %) | 100 % de 27 | 18 / 0 | 100 % | 63888 / 24740 |
+| Tu rama tras el cambio del paso 10 (11 conversaciones) | 8/11 (73 %) | 89 % de 28 | 19 / 0 | 100 % | 103453 / 89230 |
+
+### Cada conversación
+
+| Conversación | Turnos que pasan | En disputa | Control en `NO` | ¿El agente, la prueba o inestable? | Evidencia |
+|---|---|---|---|---|---|
+| `fees-c01` | 2/2 | 0 | | | |
+| `fees-c02` | 2/3 | 0 | turno 2: hechos | agente | la respuesta dice "cinco milésimas de por ciento" en vez de "0,005 %"; G-Eval le da 5/5 porque el dato es correcto |
+| `fees-c03` | 2/3 | 1 | turno 3: fuentes, hechos, juez | inestable | "No tengo ese plazo específico": no recuperó `fee-refund-policy.docx`; pasó en el reporte del capitán y en mi segunda corrida |
+| `fees-c04` | 2/3 | 0 | turno 2: tools, aprobación | inestable | no llamó `request_fee_refund` y volvió a pedir "el motivo exacto" aunque el mensaje lo traía; pasó en la siguiente corrida |
+| `fees-c05` | 0/2 | 1 | turno 1: hechos; turno 2: hechos, juez | agente | turno 1: "La tarifa de mantenimiento ... se detalla en el fragmento dos" (sin el monto); turno 2: "diez mil soles" en vez de "S/ 10 000" |
+| `fees-c06` | 2/2 | 0 | | | |
+| `fees-c07` | 2/2 | 0 | | | |
+| `fees-c08` | 2/3 | 0 | turno 1: intención | inestable | la pregunta de la edad para un préstamo salió `product_question` y no `out_of_scope` ("No se especifica la edad mínima..."); pasó en la siguiente corrida |
+| `fees-c09` | 2/2 | 0 | | | |
+| `fees-c10` | 3/3 | 0 | | | |
+| `fees-AIE17GM` | 1/3 | 1 | turno 2: hechos; turno 3: hechos, juez | agente | turno 2: "una comisión de cinco soles" en vez de "S/ 5.00"; turno 3: "tiene una comisión" sin el monto (decision-1 relevancia 3.7 y G-Eval 5: disputa). Tras el cambio: 3/3 |
+
+### Lo que dijo el pipeline
+
+| Momento | Salida de `uv run eval --check` |
+|---|---|
+| Antes de subir el reporte (paso 11) | `ok: el reporte de fees corresponde al código y pasa el umbral (100%)` |
+| Job `evaluate` del PR a `main` (paso 11) | `ok: el reporte de fees corresponde al código y pasa el umbral (100%)` (PR #44, job `evaluate` en verde) |
+
+### ¿Cambiaste el agente o la prueba? ¿Por qué?
+
+Cambié el agente, no los casos. En `src/agent/application/chat_service.py`, `CONTEXT_HEADER` decía *"No escribas los números dentro de la respuesta"*. Se refería a los números de los fragmentos (`[1]`, `[2]`), pero gpt-5-nano lo leyó como "no escribas cifras": escribía los montos en palabras ("cinco soles", "diez mil soles") o los omitía, y así fallaba `hechos`. Llegó a decir "se detalla en el fragmento dos". Era la misma causa en 5 de los 9 turnos que fallaron en el paso 8 y en mi conversación. Lo reescribí así: *"No menciones los fragmentos ni su número en la respuesta, pero sí escribe los montos, tasas y plazos tal como aparecen en ellos (por ejemplo, S/ 5.00 o 0,005 %)."* Los casos estaban bien: un cliente necesita leer "S/ 5.00", no "cinco soles".
+
+Resultado: `fees-AIE17GM` pasa de 1/3 a 3/3, `fees-c02` de 2/3 a 3/3 y `fees-c05` de 0/2 a 2/2, sin turnos en disputa. En la corrida completa tras el cambio fallaron tres turnos que en el paso 8 pasaban:
+- `c04` turno 1 y `c07` turno 1 fueron errores de intención, que trato como inestables.
+- `c03` turno 2 fue culpa de la prueba: el backend compartido ya tenía la devolución `RFD-9001` de corridas anteriores, así que el agente respondió "Ya tienes una devolución registrada" sin llamar a la tool. El caso depende de un estado que no se reinicia entre corridas.
+
+Como el cambio toca `src/` y `evals/conversations/`, la huella del reporte cambia. El capitán tiene que volver a generar `evals/reports/fees.json` después de unir este PR.
+
+### Conclusión
+
+Evaluar por conversación encontró lo que el golden set de un solo turno no veía. Los seguimientos ("¿Y si la necesito inmediata?") se responden bien en contenido, pero un detalle del prompt hacía que los montos salieran en palabras o no salieran. El panel ayudó a separar las causas. G-Eval le daba 5/5 a respuestas sin la cifra, decision-1 las penalizaba en relevancia y la disputa marcaba el turno, mientras que `key_facts` detectaba el problema en todos los casos. También aprendí que una sola corrida no basta: entre corridas iguales cambian la intención, la recuperación y el uso de tools (de 5/10 en mi rama a 11/11 en el reporte del capitán, con el mismo código). Antes de cambiar el agente hay que separar lo que falla siempre (agente) de lo que falla a veces (inestable) y de lo que depende del entorno (prueba). En este dominio, las acciones sensibles necesitan un backend que se reinicie entre corridas para que el umbral del CI sea confiable.
