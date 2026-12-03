@@ -271,3 +271,44 @@ La llamada al modelo de chat. Se lleva entre el 60 y el 75 % de cada turno, y en
 ### Conclusión
 
 Con `APPLICATIONINSIGHTS_CONNECTION_STRING` y la identidad administrada, cada turno del agente desplegado queda en `appi-team-06` como un `chat.turn` (o `chat.decision`) con su intención, sus tokens y sus tools. Con el `operation_Id` se ve el árbol completo: modelo, embeddings, AI Search, Cosmos DB y `POST /mcp`, cada uno con su duración. Los cuatro casos se distinguen sin leer logs: el saludo no tiene tools, la consulta muestra la búsqueda, la tool muestra su `POST /mcp` y el error controlado sale en rojo con `agent.error = not_found`. La traza también dejó ver un problema que en la consola solo parecía lentitud: el MCP compartido tardó 10 s y falló una vez.
+
+## Sesión 11 — Evaluación de conversaciones
+
+Equipo: `team-06`. Dominio: `fees`. Juez: panel (decision-1 y G-Eval).
+
+| Corrida | Conversaciones que pasan | Turnos que pasan | Turnos juzgados / en disputa | Acuerdo de los jueces | Tokens (entrada / salida) |
+|---|---|---|---|---|---|
+| Tu rama (paso 8) | 9 de 10 (90 %) | 96 % de 25 | 16 / 1 | 94 % | 60 931 / 23 657 |
+| Tu conversación, `fees-AIE06CP` (paso 9) | 1 de 1 (100 %), con el caso corregido | 100 % de 2 | 2 / 0 | 100 % | 3 722 / 1 272 |
+| Reporte del equipo (paso 11) | 11 de 11 (100 %) | 100 % de 27 | 18 / 0 | 100 % | 63 888 / 24 740 |
+
+### Cada conversación
+
+| Conversación | Turnos que pasan | En disputa | Control en `NO` | ¿El agente, la prueba o inestable? | Evidencia |
+|---|---|---|---|---|---|
+| `fees-c01` | 2/2 | 0 | | | |
+| `fees-c02` | 3/3 | 0 | | | |
+| `fees-c03` | 3/3 | 0 | | | |
+| `fees-c04` | 3/3 | 0 | | | |
+| `fees-c05` | 1/2 | 1 | turno 2: juez | inestable | Falló en dos corridas, cuando la respuesta decía que la exoneración es "automática", algo que los fragmentos no dicen (decision-1: 2.6 y 2.8 de apoyo; G-Eval: 4). En la corrida del reporte pasó sin cambiar nada |
+| `fees-c06` | 2/2 | 0 | | | |
+| `fees-c07` | 2/2 | 0 | | | |
+| `fees-c08` | 3/3 | 0 | | | |
+| `fees-c09` | 2/2 | 0 | | | |
+| `fees-c10` | 3/3 | 0 | | | |
+| `fees-AIE06CP` | 2/2 | 0 | | prueba (en la primera versión del caso) | Con "¿Y el de la tarjeta de crédito?" el turno 2 quedó en disputa en dos corridas: la respuesta (S/ 10, digital sin costo) estaba en el corpus y G-Eval puso 5 y 5, pero decision-1 puso 3.6 de relevancia |
+
+### Lo que dijo el pipeline
+
+| Momento | Salida de `uv run eval --check` |
+|---|---|
+| Antes de subir el reporte (paso 11) | `ok: el reporte de fees corresponde al código y pasa el umbral (100%)` |
+| Job `evaluate` del PR a `main` (paso 11) | `ok: el reporte de fees corresponde al código y pasa el umbral (100%)` |
+
+### ¿Cambiaste el agente o la prueba? ¿Por qué?
+
+Cambié la prueba, solo mi conversación: el turno 2 pasó de "¿Y el de la tarjeta de crédito?" a "¿Y el estado de cuenta de la tarjeta de crédito?". El juez recibe el mensaje del turno sin el historial, así que "el de" quedaba sin referente. Con el cambio el turno pasó con los dos jueces. El agente no lo cambié, y tampoco el caso base `fees-c05`.
+
+### Conclusión
+
+El agente pasa las 11 conversaciones en el reporte del equipo, con tools, aprobación (`fees-c03`) y rechazo (`fees-c04`) del asesor. Antes de eso vi dos formas de fallar sin que el agente cambiara: un caso mal escrito (el mío) y una respuesta inestable que a veces agrega algo que los fragmentos no dicen (`fees-c05`, para revisar en el prompt del dominio). Antes de tocar el agente hay que leer la respuesta y la nota de cada juez.
