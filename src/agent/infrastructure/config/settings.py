@@ -21,6 +21,7 @@ class KnowledgeBaseKind(StrEnum):
 class JudgeKind(StrEnum):
     LOCAL = "local"  # G-Eval con un modelo generativo de Foundry
     AZURE_EVALUATION = "azure_evaluation"  # decision-1
+    PANEL = "panel"  # S11: decision-1 y G-Eval, consenso: si no coinciden, el turno queda en disputa
 
 
 class AgentRuntimeKind(StrEnum):

@@ -30,6 +30,13 @@ def test_facts_are_found_without_accents_or_case():
     assert not facts_found("El plazo es de 30 días.", ["60 días"])
 
 
+def test_facts_ignore_the_space_after_soles_and_before_percent():
+    """S11: los dos jueces aprobaban 'S/0.10' y '0,005%'; el control pedía 'S/ 0.10' y '0,005 %' y las reprobaba."""
+    assert facts_found("El ITF sería S/0.10, una tasa de 0,005%.", ["S/ 0.10", "0,005 %"])
+    assert facts_found("Cobran S/ 7.50 y el 6.5 %.", ["S/7.50", "6.5%"])
+    assert not facts_found("El ITF sería S/0.20.", ["S/ 0.10"])
+
+
 def test_answerable_case_checks_recall_sources_and_facts():
     evaluation, _, judge = make_evaluation([REGULATION], sources=[1])
 
