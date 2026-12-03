@@ -13,12 +13,13 @@ from fastapi import FastAPI
 
 from agent.application.chat_service import ChatService
 from agent.domain.errors import AgentError
-from agent.domain.ports import AgentRuntime, ConversationStore, Embedder, Judge, KnowledgeBase, Tools
+from agent.domain.ports import AgentRuntime, ConversationStore, Embedder, Guardrail, Judge, KnowledgeBase, Tools
 from agent.infrastructure.api.routes import agent_error_handler, build_router
 from agent.infrastructure.config.settings import (
     AgentRuntimeKind,
     CosmosSettings,
     FoundrySettings,
+    GuardrailKind,
     JudgeKind,
     KnowledgeBaseKind,
     McpSettings,
@@ -27,8 +28,10 @@ from agent.infrastructure.config.settings import (
 from agent.infrastructure.evaluation.decision_judge import DecisionJudge
 from agent.infrastructure.evaluation.geval_judge import GEvalJudge
 from agent.infrastructure.evaluation.panel_judge import PanelJudge
+from agent.infrastructure.guardrails.decision_guardrail import DecisionGuardrail
 from agent.infrastructure.llm.agent_framework_runtime import AgentFrameworkRuntime
 from agent.infrastructure.llm.credentials import build_credential
+from agent.infrastructure.llm.decision_client import DecisionClient
 from agent.infrastructure.llm.foundry_chat_model import FoundryChatModel
 from agent.infrastructure.llm.foundry_embedder import FoundryEmbedder
 from agent.infrastructure.mcp.mcp_tools import McpTools
@@ -162,6 +165,17 @@ def build_judge(settings: Settings, kind: JudgeKind | None = None) -> Judge:
             return PanelJudge(build_judge(settings, JudgeKind.AZURE_EVALUATION), build_judge(settings, JudgeKind.LOCAL))
 
 
+def build_guardrail(settings: Settings) -> Guardrail | None:
+    """S12: según GUARDRAILS. decision-1 con el umbral calibrado (GUARD_THRESHOLD); off, ninguno."""
+    log.info("Guardrails: %s", settings.guardrails)
+    if settings.guardrails is GuardrailKind.OFF:
+        return None
+    foundry = settings.foundry
+    _require_endpoint(foundry)
+    client = DecisionClient(foundry.endpoint, build_credential(foundry.auth_provider, foundry.api_key), foundry.timeout_s)
+    return DecisionGuardrail(client, foundry.decision_deployment, settings.guard_threshold)
+
+
 def build_runtime(settings: Settings) -> AgentRuntime | None:
     """Quién conduce el turno, según AGENT_RUNTIME. None: el ciclo ReAct propio, que ChatService arma sobre el modelo."""
     log.info("Agent runtime: %s", settings.agent_runtime)
@@ -184,9 +198,12 @@ def build_chat_service(
     embedder: Embedder | None = None,
     knowledge_base: KnowledgeBase | None = None,
     tools: Tools | None = None,  # en los tests, un fake
+    guardrail: Guardrail | None = None,  # en los tests, un fake; si no, según GUARDRAILS
 ) -> ChatService:
     """El agente completo. Lo usan la API y la evaluación (uv run eval): se evalúa exactamente lo que se despliega."""
     model = chat_model or build_chat_model(settings.foundry)
+    if guardrail is None and chat_model is None:  # con un modelo inyectado (tests), solo el guardrail que se pase
+        guardrail = build_guardrail(settings)
     return ChatService(
         model=model,
         rewriter=model,  # el mismo modelo de chat reescribe las preguntas de seguimiento
@@ -199,6 +216,7 @@ def build_chat_service(
         tools=tools or build_tools(settings.mcp, settings.domain),
         skill=load_skill(settings.domain),
         runtime=None if chat_model else build_runtime(settings),  # con un modelo inyectado (tests), siempre ReAct
+        guardrail=guardrail,
     )
 
 
@@ -208,11 +226,12 @@ def create_app(
     embedder: Embedder | None = None,
     knowledge_base: KnowledgeBase | None = None,
     tools: Tools | None = None,
+    guardrail: Guardrail | None = None,
 ) -> FastAPI:
     settings = settings or Settings()
     if chat_model is None:  # tests: nunca telemetría
         configure_telemetry(settings)
-    chat_service = build_chat_service(settings, chat_model, embedder, knowledge_base, tools)
+    chat_service = build_chat_service(settings, chat_model, embedder, knowledge_base, tools, guardrail)
     app = FastAPI(title=f"agent-{settings.domain}")
     app.include_router(build_router(chat_service))
     app.add_exception_handler(AgentError, agent_error_handler)

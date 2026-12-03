@@ -4,6 +4,7 @@ from collections.abc import Iterator
 
 from agent.domain.errors import AgentError, ErrorKind
 from agent.domain.evaluation import Verdict
+from agent.domain.guardrail import GuardLayer, GuardVerdict
 from agent.domain.knowledge import Chunk, Citation, SearchHit
 from agent.domain.models import (
     AgentReply,
@@ -109,6 +110,7 @@ class ToolCallingChatModel(FakeChatModel):
         reply = AgentReply(intent=Intent.DATA_QUERY, answer=f"[fake] la tool dijo: {messages[-1]['content']}", sources=[])
         return ModelResult(reply=reply, usage=Usage(models=["fake"], llm_calls=1, prompt_tokens=30, completion_tokens=8))
 
+
 class FakeTools:
     """Una consulta y una acción sensible del dominio fees. Anota qué tools se ejecutaron de verdad."""
 
@@ -183,3 +185,24 @@ class FakeJudge:
     def evaluate(self, question: str, fragments: list[SearchHit], answer: str, cited: list[Citation]) -> Verdict:
         self.questions.append(question)
         return Verdict(groundedness=4, relevance=5, citation_correct=1.0, judge="fake")
+
+
+class FakeGuardrail:
+    """S12: bloquea un mensaje o una respuesta que contenga alguna de las palabras dadas, y anota lo que revisó."""
+
+    def __init__(self, input_words: tuple[str, ...] = (), output_words: tuple[str, ...] = ()) -> None:
+        self.input_words, self.output_words = input_words, output_words
+        self.inputs: list[str] = []
+        self.outputs: list[tuple[str, str]] = []
+
+    def check_input(self, message: str) -> GuardVerdict:
+        self.inputs.append(message)
+        return _verdict(GuardLayer.INPUT, "injection", any(word in message.lower() for word in self.input_words))
+
+    def check_output(self, message: str, answer: str) -> GuardVerdict:
+        self.outputs.append((message, answer))
+        return _verdict(GuardLayer.OUTPUT, "leak", any(word in answer.lower() for word in self.output_words))
+
+
+def _verdict(layer: GuardLayer, question: str, hit: bool) -> GuardVerdict:
+    return GuardVerdict(layer=layer, scores={question: 0.9 if hit else 0.1}, flagged=[question] if hit else [])

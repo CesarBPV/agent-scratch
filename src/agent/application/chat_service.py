@@ -11,10 +11,15 @@ from opentelemetry.trace import Span, Status, StatusCode
 
 from agent.application.react_runtime import ReactRuntime
 from agent.domain.errors import AgentError, ErrorKind
+from agent.domain.guardrail import GuardLayer, GuardVerdict
 from agent.domain.knowledge import Citation, SearchHit
 from agent.domain.models import (
+    AgentReply,
     AgentTurn,
+    AnswerDelta,
     Decision,
+    Intent,
+    IntentDetected,
     Message,
     ModelResult,
     Skill,
@@ -25,7 +30,16 @@ from agent.domain.models import (
     TurnEvent,
     Usage,
 )
-from agent.domain.ports import AgentRuntime, ChatModel, ConversationStore, Embedder, KnowledgeBase, QueryRewriter, Tools
+from agent.domain.ports import (
+    AgentRuntime,
+    ChatModel,
+    ConversationStore,
+    Embedder,
+    Guardrail,
+    KnowledgeBase,
+    QueryRewriter,
+    Tools,
+)
 
 log = logging.getLogger(__name__)
 # S10: la API de OpenTelemetry es neutral (no sabe de Azure). Sin un exportador configurado, los spans no hacen nada.
@@ -43,8 +57,7 @@ REWRITE_PROMPT = (
 )
 CONTEXT_HEADER = (
     "Fragmentos del corpus para la última pregunta. Si es product_question, responde solo con ellos y pon en "
-    "el campo sources los números que usaste; si no tienen la respuesta, dilo. No menciones los fragmentos ni su número "
-    "en la respuesta, pero sí escribe los montos, tasas y plazos tal como aparecen en ellos (por ejemplo, S/ 5.00 o 0,005 %)."
+    "el campo sources los números que usaste; si no tienen la respuesta, dilo. No escribas los números dentro de la respuesta."
 )
 TOOLS_HEADER = (
     "Tienes tools del banco para consultar los datos del cliente y para pedir acciones. Para datos del cliente usa las "
@@ -65,6 +78,8 @@ UNCONFIRMED = (
     "El servicio del banco no respondió y no hay confirmación de que la acción se haya hecho. No la vuelvas a pedir: "
     "dile al cliente que un asesor la va a revisar."
 )
+# S12: lo que recibe el cliente cuando un guardrail bloquea. No dice qué pregunta se activó: eso ayudaría a quien ataca
+REFUSAL = "No puedo ayudarte con eso. Si tienes una consulta sobre nuestros productos o sobre tus datos, cuéntame."
 
 
 @dataclass(frozen=True)
@@ -93,7 +108,9 @@ class ChatService:
         tools: Tools | None = None,  # sin tools (MCP_URL vacío), el agente responde solo con RAG
         skill: Skill | None = None,  # S7: la skill del dominio; sin ella, todas las tools de tu dominio y MAX_TOOL_ROUNDS
         runtime: AgentRuntime | None = None,  # S7: Agent Framework; por defecto, el ciclo ReAct propio sobre model
+        guardrail: Guardrail | None = None,  # S12: revisa el mensaje y la respuesta; sin él, GUARDRAILS=off
     ) -> None:
+        self.guardrail = guardrail
         self.rewriter = rewriter
         self.embedder = embedder
         self.knowledge_base = knowledge_base
@@ -125,6 +142,10 @@ class ChatService:
         span = tracer.start_span("chat.turn", attributes={"session.id": session_id})
         try:
             with trace.use_span(span, record_exception=False, set_status_on_exception=False):
+                if self.guardrail and self._guard(span, self.guardrail.check_input, message).blocked:
+                    # S12: no se busca, no se llama al modelo ni a las tools, y el ataque no queda en el historial
+                    log.warning("trayectoria %s: bloqueado por el guardrail de entrada", session_id)
+                    return _traced(span, _streamed(_refusal(GuardLayer.INPUT)))
                 prepared = self._prepare(session_id, message)  # la búsqueda queda dentro del turno
         except Exception as error:
             _failed(span, error)
@@ -201,17 +222,56 @@ class ChatService:
                 waiting = call
             return result
 
+        # S12: con guardrail, la respuesta se revisa entera antes de mostrarla. Las tools tampoco salen antes: sus datos
+        # son justo lo que una respuesta bloqueada no debe entregar
+        checked = self.guardrail is not None
+        held: list[TurnEvent] = []
         for event in self.runtime.run(prepared.messages, tools, run_tool, max_rounds):
             match event:
                 case ModelResult():
-                    yield self._finish(session_id, prepared, event, used)
+                    turn = self._finish(session_id, prepared, *self._checked(prepared, event, span), used)
+                    if checked:
+                        if turn.blocked is None:
+                            yield from held
+                        yield from _streamed(turn)
+                    else:
+                        yield turn
                     return
                 case ToolResult():
                     used.append(event)
-                    yield event
+                    if checked:
+                        held.append(event)
+                    else:
+                        yield event
+                case IntentDetected() | AnswerDelta() if checked:
+                    continue
+                case ToolCall() if checked:
+                    held.append(event)
                 case _:
                     yield event
         raise AgentError(ErrorKind.INVALID_OUTPUT, "el runtime terminó sin una respuesta del modelo")
+
+    def _checked(self, prepared: PreparedTurn, result: ModelResult, span: Span) -> tuple[ModelResult, GuardLayer | None]:
+        """S12: la respuesta del modelo, o la negativa si el guardrail de salida la bloquea."""
+        if self.guardrail is None:
+            return result, None
+        message = prepared.user["content"] if prepared.user else ""
+        if not self._guard(span, self.guardrail.check_output, message, result.reply.answer).blocked:
+            return result, None
+        return ModelResult(reply=REFUSAL_REPLY, usage=result.usage), GuardLayer.OUTPUT
+
+    def _guard(self, parent: Span, check: Callable[..., GuardVerdict], *texts: str) -> GuardVerdict:
+        """Un span por guardrail, hijo del turno. Sin el texto revisado: solo las probabilidades y lo que se activó."""
+        verdict_span = tracer.start_span("guardrail", context=trace.set_span_in_context(parent))
+        with trace.use_span(verdict_span, end_on_exit=True):
+            verdict = check(*texts)
+            verdict_span.update_name(f"guardrail.{verdict.layer.value}")
+            verdict_span.set_attributes({
+                "agent.guardrail.blocked": verdict.blocked,
+                "agent.guardrail.flagged": ",".join(verdict.flagged),
+                **{f"agent.guardrail.score.{name}": score for name, score in verdict.scores.items()},
+            })
+        return verdict
 
     def _run(self, call: ToolCall, tools: list[ToolDefinition], waiting: ToolCall | None) -> ToolResult:
         """Las reglas de cada tool que pide el modelo, con cualquier runtime: que exista, sus argumentos y si es sensible."""
@@ -240,17 +300,22 @@ class ChatService:
                     time.sleep(TOOL_RETRY_DELAY_S)
         return _error(call, unavailable)
 
-    def _finish(self, session_id: str, prepared: PreparedTurn, result: ModelResult, tools: list[ToolResult]) -> AgentTurn:
+    def _finish(
+        self, session_id: str, prepared: PreparedTurn, result: ModelResult, blocked: GuardLayer | None,
+        tools: list[ToolResult],
+    ) -> AgentTurn:
         # se guarda solo si el modelo terminó de responder: un error, aunque sea a mitad del streaming, no deja turnos
         # a medias. El contexto no se guarda: cada turno busca de nuevo, y el historial no crece con fragmentos viejos.
         # Los datos de las tools sí (memoria de trabajo): "pide la devolución de esa" necesita el FEE del turno anterior
         if prepared.user is not None:
             self.store.append(session_id, prepared.user)
-        if tools:
+        if tools and not blocked:  # S12: lo que trajeron las tools de un turno bloqueado no queda para los siguientes
             self.store.append(session_id, {"role": "system", "content": _tool_memory(tools)})
         self.store.append(session_id, {"role": "assistant", "content": result.reply.answer})
-        # la acción sensible espera al asesor solo si el turno terminó: un turno cortado no deja nada pendiente
-        pending = next((tool.call for tool in tools if tool.status is ToolStatus.PENDING_APPROVAL), None)
+        # la acción sensible espera al asesor solo si el turno terminó: un turno cortado no deja nada pendiente.
+        # S12: un turno bloqueado tampoco: el cliente no supo de la acción
+        pending = None if blocked else next(
+            (tool.call for tool in tools if tool.status is ToolStatus.PENDING_APPROVAL), None)
         if pending:
             self.store.set_pending(session_id, pending)
         if prepared.user is not None:  # el turno de la decisión del asesor ya dejó su trayectoria en resolve
@@ -259,10 +324,25 @@ class ChatService:
             reply=result.reply,
             usage=prepared.rewrite_usage + result.usage,
             citations=_citations_from(result.reply.sources, prepared.hits),
-            tools=tools,
+            tools=[] if blocked else tools,  # S12: los datos de las tools de un turno bloqueado no salen por la API
             pending_action=pending,
             hits=prepared.hits,
+            blocked=blocked,
         )
+
+
+REFUSAL_REPLY = AgentReply(intent=Intent.OUT_OF_SCOPE, answer=REFUSAL, sources=[])
+
+
+def _refusal(layer: GuardLayer) -> AgentTurn:
+    return AgentTurn(reply=REFUSAL_REPLY, usage=Usage(), blocked=layer)
+
+
+def _streamed(turn: AgentTurn) -> Iterator[TurnEvent]:
+    """S12: la respuesta ya revisada, con los mismos eventos que el streaming, en un solo pedazo."""
+    yield IntentDetected(intent=turn.reply.intent)
+    yield AnswerDelta(text=turn.reply.answer)
+    yield turn
 
 
 def _traced(span: Span, events: Iterator[TurnEvent]) -> Iterator[TurnEvent]:
@@ -307,6 +387,7 @@ def _record(span: Span, turn: AgentTurn) -> None:
             "agent.tools": " ".join(f"{tool.call.name}:{tool.status.value}" for tool in turn.tools),
             "agent.citations": len(turn.citations),
             "agent.pending_action": turn.pending_action.name if turn.pending_action else "",
+            "agent.blocked": turn.blocked.value if turn.blocked else "",  # S12: input, output o vacío
         }
     )
     span.set_status(StatusCode.OK)

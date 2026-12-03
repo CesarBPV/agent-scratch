@@ -1,12 +1,9 @@
-import json
-import urllib.error
-import urllib.request
 from typing import Any
 
-from agent.domain.errors import AgentError, ErrorKind
 from agent.domain.evaluation import Verdict
 from agent.domain.knowledge import Citation, SearchHit
 from agent.infrastructure.llm.credentials import Credential
+from agent.infrastructure.llm.decision_client import DecisionClient, number
 
 GROUNDEDNESS_LEVELS = [
     "Inventada: no está en los fragmentos o los contradice",
@@ -28,33 +25,11 @@ class DecisionJudge:
     """JUDGE=azure_evaluation: decision-1, un modelo de decisión de Foundry. No escribe: devuelve números."""
 
     def __init__(self, endpoint: str, credential: Credential, deployment: str, timeout_s: float) -> None:
-        self.url = f"{endpoint.rstrip('/')}/providers/microsoft/v1/systemone"
-        self.credential = credential
+        self.client = DecisionClient(endpoint, credential, timeout_s)  # S12: el guardrail usa el mismo cliente
         self.deployment = deployment
-        self.timeout_s = timeout_s
 
     def evaluate(self, question: str, fragments: list[SearchHit], answer: str, cited: list[Citation]) -> Verdict:
-        body = decision_request(self.deployment, question, fragments, answer, cited)
-        request = urllib.request.Request(
-            self.url,
-            data=json.dumps(body, ensure_ascii=False).encode("utf-8"),
-            headers={"Content-Type": "application/json", **_authorization(self.credential)},
-            method="POST",
-        )
-        try:
-            with urllib.request.urlopen(request, timeout=self.timeout_s) as response:
-                return verdict_from(json.loads(response.read().decode("utf-8")))
-        except urllib.error.HTTPError as error:
-            raise AgentError(ErrorKind.UPSTREAM, f"decision-1 respondió {error.code}") from error
-        except TimeoutError as error:
-            raise AgentError(ErrorKind.TIMEOUT, "decision-1 no respondió a tiempo") from error
-        except urllib.error.URLError as error:
-            raise AgentError(ErrorKind.UPSTREAM, f"no se pudo llamar a decision-1: {error.reason}") from error
-
-
-def _authorization(credential: Credential) -> dict[str, str]:
-    # Entra ID: un token renovable (az login o Managed Identity). Una key fija solo la usa el mock
-    return {"Authorization": f"Bearer {credential()}"} if callable(credential) else {"api-key": credential}
+        return verdict_from(self.client.post(decision_request(self.deployment, question, fragments, answer, cited)))
 
 
 def decision_request(
@@ -99,16 +74,9 @@ def verdict_from(payload: dict[str, Any]) -> Verdict:
     answers = payload.get("answers", {})
     return Verdict(
         # el puntaje es el promedio de los niveles pesado por su probabilidad, de 0 a 4: se lleva a la escala de 1 a 5
-        groundedness=_number(answers, "groundedness", "score") + 1,
-        relevance=_number(answers, "relevance", "score") + 1,
+        groundedness=number(answers, "groundedness", "score") + 1,
+        relevance=number(answers, "relevance", "score") + 1,
         # una pregunta "noul" responde en el campo del mismo nombre: la probabilidad de "true", de 0 a 1
-        citation_correct=_number(answers, "citation_correct", "noul"),
+        citation_correct=number(answers, "citation_correct", "noul"),
         judge="decision-1",
     )
-
-
-def _number(answers: dict[str, Any], question: str, field: str) -> float:
-    answer = answers.get(question, {})
-    if not isinstance(answer.get(field), int | float):
-        raise AgentError(ErrorKind.INVALID_OUTPUT, f"decision-1 no devolvió un número para {question}: {answer}")
-    return float(answer[field])
