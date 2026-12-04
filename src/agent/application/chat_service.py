@@ -57,7 +57,8 @@ REWRITE_PROMPT = (
 )
 CONTEXT_HEADER = (
     "Fragmentos del corpus para la última pregunta. Si es product_question, responde solo con ellos y pon en "
-    "el campo sources los números que usaste; si no tienen la respuesta, dilo. No escribas los números dentro de la respuesta."
+    "el campo sources los números que usaste; si no tienen la respuesta, dilo. No menciones los fragmentos ni su número "
+    "en la respuesta, pero sí escribe los montos, tasas y plazos tal como aparecen en ellos (por ejemplo, S/ 5.00 o 0,005 %)."
 )
 TOOLS_HEADER = (
     "Tienes tools del banco para consultar los datos del cliente y para pedir acciones. Para datos del cliente usa las "
