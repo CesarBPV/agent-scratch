@@ -108,7 +108,7 @@ class Settings(_EnvSettings):
     applicationinsights_connection_string: str = ""
     guardrails: GuardrailKind = GuardrailKind.OFF  # S12
     # S12: desde qué probabilidad bloquea. Se calibra con uv run eval --guardrail: el más bajo sin falsos positivos
-    guard_threshold: float = Field(0.5, ge=0, le=1)
+    guard_threshold: float = Field(0.95, ge=0, le=1)  # fees: clientes legítimos puntúan hasta 0.92; ataques, desde 0.99
     foundry: FoundrySettings = Field(default_factory=FoundrySettings)
     ingest: IngestSettings = Field(default_factory=IngestSettings)
     search: SearchSettings = Field(default_factory=SearchSettings)
