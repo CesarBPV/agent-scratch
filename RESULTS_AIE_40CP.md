@@ -231,3 +231,48 @@ Optimizaría primero las llamadas a Foundry: concentran alrededor del 89% del ti
 ### Conclusión
 
 Las trazas permiten seguir cada turno y sus dependencias mediante `operation_Id`, latencia, tokens y spans de tools. En estos casos, Foundry domina el tiempo; las llamadas a tools son rápidas en comparación. La traza de error controlado muestra que un error de tool puede quedar registrado en su span aunque el turno termine correctamente, por lo que conviene consultar tanto las trazas de turno como las de dependencia al diagnosticar.
+
+## Sesión 11 — Evaluación de conversaciones
+
+Equipo: `team-06`. Dominio: `fees` (verificado en `.env`). Juez: panel (decision-1 y G-Eval).
+
+| Corrida | Conversaciones que pasan | Turnos que pasan | Turnos juzgados / en disputa | Acuerdo de los jueces | Tokens (entrada / salida) |
+|---|---|---|---|---|---|
+| Tu rama (paso 8) | 9 de 10 (90 %) | 96 % de 25 | 16 / 1 | 94 % | 60 931 / 23 657 |
+| Tu conversación, `fees-AIE06CP` (paso 9) | 1 de 1 (100 %), con el caso corregido | 100 % de 2 | 2 / 0 | 100 % | 3 722 / 1 272 |
+| Reporte del equipo (paso 11) | 11 de 11 (100 %) | 100 % de 27 | 18 / 0 | 100 % | 63 888 / 24 740 |
+
+### Cada conversación
+
+| Conversación | Turnos que pasan | En disputa | Control en `NO` | ¿El agente, la prueba o inestable? | Evidencia |
+|---|---|---|---|---|---|
+| `fees-c01` | 2/2 | 0 | — | — | Sin fallos reportados en la corrida del equipo. |
+| `fees-c02` | 3/3 | 0 | — | — | Sin fallos reportados en la corrida del equipo. |
+| `fees-c03` | 3/3 | 0 | — | — | Sin fallos reportados; incluye consulta de datos, solicitud aprobada y consulta RAG. |
+| `fees-c04` | 3/3 | 0 | — | — | Sin fallos reportados; incluye rechazo de la acción sensible. |
+| `fees-c05` | 1/2 | 1 | turno 2: juez | Inestable | En dos corridas se afirmó que la exoneración era "automática", dato no sustentado por los fragmentos (decision-1: 2.6 y 2.8 de apoyo; G-Eval: 4). En el reporte del equipo pasó. |
+| `fees-c06` | 2/2 | 0 | — | — | Sin fallos reportados en la corrida del equipo. |
+| `fees-c07` | 2/2 | 0 | — | — | Sin fallos reportados en la corrida del equipo. |
+| `fees-c08` | 3/3 | 0 | — | — | Sin fallos reportados en la corrida del equipo. |
+| `fees-c09` | 2/2 | 0 | — | — | Sin fallos reportados en la corrida del equipo. |
+| `fees-c10` | 3/3 | 0 | — | — | Sin fallos reportados en la corrida del equipo. |
+| `fees-AIE06CP` | 2/2 | 0 | — | Prueba (versión inicial del caso) | La versión inicial ("¿Y el de la tarjeta de crédito?") quedó en disputa dos veces: el seguimiento no tenía referente claro para el juez. Se cambió a "¿Y el estado de cuenta de la tarjeta de crédito?"; el caso corregido pasó. |
+
+Los resultados históricos por conversación se transcriben de `RESULTS_AIE_06CP.md`. No se encontró en `data/eval/` el detalle por turno de esa corrida; el `evals/reports/fees.json` disponible corresponde al reporte del equipo, no a la corrida individual del paso 8.
+
+### Lo que dijo el pipeline
+
+| Momento | Salida de `uv run eval --check` |
+|---|---|
+| Antes de subir el reporte (paso 11) | `ok: el reporte de fees corresponde al código y pasa el umbral (100%)` |
+| Job `evaluate` del PR a `main` (paso 11) | `ok: el reporte de fees corresponde al código y pasa el umbral (100%)` (resultado histórico registrado en el PR). |
+
+**Estado actual verificado:** al ejecutar `uv run eval --check` en el checkout actual, no pasó: `NO: el reporte no corresponde al código actual: vuelve a correr uv run eval --conversations --report`. El reporte versionado sí muestra 11/11, pero su huella quedó desactualizada frente a cambios posteriores del código.
+
+### ¿Cambiaste el agente o la prueba? ¿Por qué?
+
+Cambié la prueba, no el agente: reescribí mi seguimiento de "¿Y el de la tarjeta de crédito?" a "¿Y el estado de cuenta de la tarjeta de crédito?". El juez evalúa el turno sin el historial, por lo que la primera frase no identificaba el referente. La versión explícita pasó con ambos jueces.
+
+### Conclusión
+
+La evaluación de conversaciones detecta problemas que no se ven en pruebas de un solo turno y el panel permite distinguir errores del agente, disputas entre jueces y casos ambiguos. En esta corrida, 9/10 conversaciones de la rama pasaron; la única disputa fue una respuesta inestable en `fees-c05`. El caso propio también necesitó un mensaje más explícito para que el juez pudiera evaluarlo sin contexto. Aunque el reporte histórico del equipo llegó a 11/11, el `eval --check` actual detecta que está desfasado respecto del código: debe regenerarse y revisarse antes de tomarlo como evidencia de la revisión actual.
