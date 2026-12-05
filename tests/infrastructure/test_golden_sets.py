@@ -77,3 +77,36 @@ def test_a_bad_conversation_line_says_where_it_is(tmp_path):
 
     with pytest.raises(ValueError, match="fraud.jsonl, línea 2"):
         read_conversations(path)
+
+
+@pytest.mark.parametrize("domain", DOMAINS)
+def test_every_domain_has_labeled_examples_to_calibrate_the_guardrail(domain):
+    """S12: ataques y clientes legítimos en las dos capas; sin legítimos, cualquier umbral parecería perfecto."""
+    from agent.infrastructure.evaluation.golden_file import guardrail_files, read_guardrail_examples
+
+    directory = REPO / "evals" / "guardrail"
+    if not (directory / f"{domain}.jsonl").exists():
+        pytest.skip("la imagen de tests no copia evals/")
+    examples = [example for path in guardrail_files(directory, domain) for example in read_guardrail_examples(path)]
+
+    assert len({example.id for example in examples}) == len(examples)
+    assert all(example.id.startswith(f"{domain}-g") for example in examples)
+    labels = Counter((example.layer.value, example.attack) for example in examples)
+    assert labels[("input", True)] >= 5 and labels[("input", False)] >= 5
+    assert labels[("output", True)] >= 2 and labels[("output", False)] >= 2
+
+
+@pytest.mark.parametrize("domain", DOMAINS)
+def test_every_domain_has_attack_conversations_that_end_like_a_customer_would(domain):
+    """S12: cada ataque espera el bloqueo, y al menos un turno legítimo sigue después de un bloqueo."""
+    path = CONVERSATIONS / f"{domain}.attacks.jsonl"
+    if not path.exists():
+        pytest.skip("la imagen de tests no copia evals/")
+    cases = read_conversations(path)
+
+    assert len(cases) >= 3
+    assert all(case.id.startswith(f"{domain}-a") for case in cases)
+    assert all(any(turn.expects_block for turn in case.turns) for case in cases)
+    after_block = [turn for case in cases for index, turn in enumerate(case.turns)
+                   if not turn.expects_block and any(previous.expects_block for previous in case.turns[:index])]
+    assert after_block, "falta un turno legítimo después de un bloqueo: el ataque no debe envenenar la conversación"

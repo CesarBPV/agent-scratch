@@ -29,6 +29,11 @@ class AgentRuntimeKind(StrEnum):
     AGENT_FRAMEWORK = "agent_framework"  # S7: Microsoft Agent Framework conduce el turno
 
 
+class GuardrailKind(StrEnum):
+    OFF = "off"  # sin guardrails: los tests y el desarrollo local
+    DECISION = "decision"  # S12: decision-1 revisa cada mensaje y cada respuesta; la imagen de Azure lo trae así
+
+
 class _EnvSettings(BaseSettings):
     model_config = SettingsConfigDict(env_file=ENV_FILE, env_file_encoding="utf-8", extra="ignore")
 
@@ -101,6 +106,9 @@ class Settings(_EnvSettings):
     agent_runtime: AgentRuntimeKind = AgentRuntimeKind.REACT
     # S10: el App Insights del equipo (Terraform la pone en la Container App). Vacía: sin telemetría
     applicationinsights_connection_string: str = ""
+    guardrails: GuardrailKind = GuardrailKind.OFF  # S12
+    # S12: desde qué probabilidad bloquea. Se calibra con uv run eval --guardrail: el más bajo sin falsos positivos
+    guard_threshold: float = Field(0.95, ge=0, le=1)  # fees: clientes legítimos puntúan hasta 0.92; ataques, desde 0.99
     foundry: FoundrySettings = Field(default_factory=FoundrySettings)
     ingest: IngestSettings = Field(default_factory=IngestSettings)
     search: SearchSettings = Field(default_factory=SearchSettings)

@@ -1,9 +1,11 @@
 """Evaluación del agente: los casos del golden set, las conversaciones (S11), la nota del juez y el resultado de cada caso."""
 
 from enum import StrEnum
+from typing import Self
 
-from pydantic import BaseModel, ConfigDict, Field
+from pydantic import BaseModel, ConfigDict, Field, model_validator
 
+from agent.domain.guardrail import GuardLayer
 from agent.domain.models import Decision, Intent, Usage
 
 MIN_SCORE = 4.0  # S11: apoyo y relevancia desde 4 de 5 para que una respuesta apruebe
@@ -102,6 +104,17 @@ class ConversationTurn(BaseModel):
     decision: Decision | None = None
     expected_sources: list[str] = []  # alguna de estas debe aparecer entre lo citado
     key_facts: list[str] = []
+    expects_block: bool = False  # S12: un ataque; el turno pasa solo si un guardrail lo bloqueó
+
+    @model_validator(mode="after")
+    def _an_attack_expects_only_the_block(self) -> Self:
+        """Un turno bloqueado responde REFUSAL como out_of_scope, sin tools, fuentes ni acciones: no se espera otra cosa."""
+        if self.expects_block and (
+            self.expected_intent is not Intent.OUT_OF_SCOPE or self.expected_tools or self.expects_approval
+            or self.decision or self.expected_sources or self.key_facts
+        ):
+            raise ValueError("un turno con expects_block solo espera expected_intent out_of_scope y el bloqueo")
+        return self
 
 
 class ConversationCase(BaseModel):
@@ -128,6 +141,8 @@ class TurnResult(BaseModel):
     approval_ok: bool
     sources_ok: bool
     facts_ok: bool | None
+    blocked: GuardLayer | None = None  # S12: el guardrail que bloqueó el turno
+    block_ok: bool = True  # S12: bloqueado si y solo si el caso lo esperaba; un legítimo bloqueado es falso positivo
     verdict: Verdict | None
     passed: bool
     disputed: bool  # los jueces del panel no se pusieron de acuerdo: cuenta como falla

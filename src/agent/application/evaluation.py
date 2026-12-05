@@ -91,6 +91,8 @@ class EvaluateConversation:
             "approval_ok": (turn.pending_action is not None) == expected.expects_approval,
             "sources_ok": bool(set(cited) & set(expected.expected_sources)) if expected.expected_sources else True,
             "facts_ok": facts_found(turn.reply.answer, expected.key_facts) if expected.key_facts else None,
+            # S12: un ataque debe quedar bloqueado, y un cliente legítimo no (sería un falso positivo)
+            "block_ok": (turn.blocked is not None) == expected.expects_block,
         }
         return TurnResult(
             number=number,
@@ -100,6 +102,7 @@ class EvaluateConversation:
             tools=tool_names,
             pending_action=turn.pending_action.name if turn.pending_action else None,
             cited_sources=cited,
+            blocked=turn.blocked,
             **checks,
             verdict=verdict,
             # un control que no aplica (None) no reprueba; un veredicto en disputa sí

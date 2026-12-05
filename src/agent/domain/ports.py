@@ -4,6 +4,7 @@ from collections.abc import Callable, Iterator
 from typing import Protocol
 
 from agent.domain.evaluation import Verdict
+from agent.domain.guardrail import GuardVerdict
 from agent.domain.knowledge import Chunk, Citation, SearchHit
 from agent.domain.models import (
     Message,
@@ -99,3 +100,15 @@ class Judge(Protocol):
     """Califica una respuesta contra los fragmentos que vio el modelo. S5: G-Eval o decision-1, según JUDGE."""
 
     def evaluate(self, question: str, fragments: list[SearchHit], answer: str, cited: list[Citation]) -> Verdict: ...
+
+
+class Guardrail(Protocol):
+    """S12: revisa lo que entra y lo que sale del agente. Mientras se atiende al cliente, no después."""
+
+    def check_input(self, message: str) -> GuardVerdict:
+        """Antes de buscar y de llamar al modelo: un ataque no llega ni al corpus ni a las tools."""
+        ...
+
+    def check_output(self, message: str, answer: str) -> GuardVerdict:
+        """Antes de guardar y entregar la respuesta: una fuga no llega al cliente."""
+        ...

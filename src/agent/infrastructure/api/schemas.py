@@ -6,6 +6,7 @@ from uuid import UUID
 from pydantic import BaseModel, StringConstraints
 
 from agent.domain.errors import ErrorKind
+from agent.domain.guardrail import GuardLayer
 from agent.domain.knowledge import Citation
 from agent.domain.models import Decision, Intent, ToolCall, ToolResult, Usage
 
@@ -25,6 +26,7 @@ class ChatResponse(BaseModel):
     citations: list[Citation] = []
     tools: list[ToolResult] = []  # las tools que usó el agente en el turno, con su resultado
     pending_action: ToolCall | None = None  # S8: la acción sensible que espera la decisión del asesor
+    blocked: GuardLayer | None = None  # S12: el guardrail que bloqueó el turno (input u output)
 
 
 class ActionDecision(BaseModel):
