@@ -162,18 +162,23 @@ class FakeKnowledgeBase:
     """Devuelve siempre los mismos chunks, en orden, y anota qué se buscó."""
 
     def __init__(self, chunks: list[Chunk] | None = None) -> None:
-        self.chunks = chunks or []
+        self.indexed = chunks or []
         self.queries: list[str] = []
+        self.as_of: list = []
 
     def publish(self, chunks: list[Chunk]) -> None:
-        self.chunks = chunks
+        self.indexed = chunks
 
     def count(self) -> int:
-        return len(self.chunks)
+        return len(self.indexed)
 
-    def search(self, text: str, vector: list[float], top_k: int) -> list[SearchHit]:
+    def chunks(self) -> list[Chunk]:
+        return list(self.indexed)
+
+    def search(self, text: str, vector: list[float], top_k: int, as_of=None) -> list[SearchHit]:
         self.queries.append(text)
-        return [SearchHit(chunk=chunk, score=1.0) for chunk in self.chunks[:top_k]]
+        self.as_of.append(as_of)
+        return [SearchHit(chunk=chunk, score=1.0) for chunk in self.indexed[:top_k]]
 
 
 class FakeJudge:

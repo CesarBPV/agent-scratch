@@ -9,9 +9,12 @@ dependencies = [
     "azure-cosmos>=4.9",
     "azure-identity>=1.26.0",
     "azure-monitor-opentelemetry>=1.6",
+    "azure-monitor-query>=1.4",
     "azure-search-documents>=12.0.0",
+    "azure-storage-queue>=12.12",
     "fastapi>=0.115",
     "fastmcp>=4.1,<5",
+    "httpx>=0.27",
     "jiter>=0.17.0",
     "jsonschema>=4.26",
     "openai>=3.35.1",
@@ -25,6 +28,8 @@ dependencies = [
 [project.scripts]
 ingest = "agent.infrastructure.ingestion.cli:main"
 eval = "agent.infrastructure.evaluation.cli:main"
+claims-worker = "agent.infrastructure.ops.worker:main"
+claims-bff = "agent.infrastructure.ops.bff:main"
 
 [dependency-groups]
 dev = [

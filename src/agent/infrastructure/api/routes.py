@@ -19,6 +19,9 @@ ERROR_STATUS = {
     ErrorKind.INVALID_OUTPUT: 502,
     ErrorKind.UPSTREAM: 502,
     ErrorKind.NOT_FOUND: 404,
+    ErrorKind.CONFLICT: 409,
+    ErrorKind.INVALID_REQUEST: 422,
+    ErrorKind.CONTENT_FILTERED: 422,
 }
 ERROR_RESPONSES = {status: {"model": ErrorResponse} for status in set(ERROR_STATUS.values())}
 

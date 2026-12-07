@@ -97,6 +97,47 @@ class CosmosSettings(_EnvSettings):
     container: str = ""  # team-NN
 
 
+class ClaimsSettings(_EnvSettings):
+    """Variables CLAIMS_*: el análisis de reclamos. Usa el mismo Foundry, AI Search y Cosmos que el chat."""
+
+    model_config = SettingsConfigDict(env_prefix="CLAIMS_")
+
+    enabled: bool = True
+    deployment: str = "gpt-5-mini"  # el análisis pide más razonamiento que el chat: no conviene el nano
+    top_k: int = Field(5, ge=1, le=20)
+    # sin Cosmos (tests, desarrollo), el ledger sintético en memoria sale de este archivo; la imagen no lo lleva
+    ledger_file: Path = ROOT / "dev" / "claims" / "ledger.json"
+
+
+class OpsSettings(_EnvSettings):
+    """Variables OPS_*: los servicios locales (worker, evaluador, backoffice). El agente corre aparte: local o en ACA."""
+
+    model_config = SettingsConfigDict(env_prefix="OPS_")
+
+    agent_url: str = "http://127.0.0.1:8000"  # el agente local; para el de ACA, su URL y OPS_AGENT_SCOPE
+    agent_scope: str = ""  # vacío con el agente local; el de ACA pide un token de Entra (api://<app>/.default)
+    agent_timeout_s: float = Field(120, gt=0)  # un análisis con guardrails y un arranque en frío de ACA tarda
+    # Azurite (docker o npx) con su cuenta de desarrollo; con una Storage Account real, su connection string
+    queue_connection_string: SecretStr = SecretStr("UseDevelopmentStorage=true")
+    claims_queue: str = "claims-analysis"
+    eval_queue: str = "eval-runs"
+    worker_concurrency: int = Field(2, ge=1, le=8)  # el agente de ACA tiene una sola réplica: pocos a la vez
+    visibility_timeout_s: int = Field(300, ge=30)  # si el worker muere, el mensaje reaparece después de esto
+    max_dequeue: int = Field(3, ge=1)  # intentos antes de dar el mensaje por envenenado
+    sweep_interval_s: int = Field(60, ge=10)  # barrido de reclamos atascados: lento, el Cosmos es compartido
+    stuck_after_s: int = Field(600, ge=30)  # un reclamo recibido que no avanzó en este tiempo se vuelve a encolar
+    eval_concurrency: int = Field(2, ge=1, le=8)
+    scheduler_interval_s: int = Field(60, ge=10)
+    # App Insights del equipo, por su resource id: el workspace compartido no se puede leer, el componente sí
+    appinsights_resource_id: str = ""
+    # precio por millón de tokens, para el costo por caso de los KPIs; 0 lo oculta. Ver el precio vigente del deployment
+    price_input_per_million: float = Field(0.0, ge=0)
+    price_output_per_million: float = Field(0.0, ge=0)
+    bff_host: str = "127.0.0.1"
+    bff_port: int = 8300
+    web_dist: Path = ROOT / "web" / "dist"
+
+
 class Settings(_EnvSettings):
     # cada tema agrega su bloque: T2 ingest y search, T3 mcp, T4 cosmos y otel
     domain: str = "fraud"
@@ -114,3 +155,5 @@ class Settings(_EnvSettings):
     search: SearchSettings = Field(default_factory=SearchSettings)
     mcp: McpSettings = Field(default_factory=McpSettings)
     cosmos: CosmosSettings = Field(default_factory=CosmosSettings)
+    claims: ClaimsSettings = Field(default_factory=ClaimsSettings)
+    agent_version: str = "local"  # la imagen lo fija con el commit (GIT_SHA): cada evaluación sabe qué versión midió

@@ -12,3 +12,5 @@ evals/golden/*.jsonl
 !evals/golden/*.AIE_*.jsonl
 
 team06.json
+# cola local de reclamos (Azurite)
+.azurite/

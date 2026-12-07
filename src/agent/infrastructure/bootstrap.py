@@ -3,7 +3,10 @@
 Arranque: uv run uvicorn agent.infrastructure.bootstrap:create_app --factory --reload
 """
 
+import json
 import logging
+from dataclasses import dataclass
+from pathlib import Path
 from urllib.parse import urlparse
 
 from azure.cosmos import CosmosClient
@@ -12,9 +15,27 @@ from azure.monitor.opentelemetry import configure_azure_monitor
 from fastapi import FastAPI
 
 from agent.application.chat_service import ChatService
+from agent.application.claim_analysis import ClaimAnalyzer, StructuredModel
+from agent.application.claim_service import ClaimProcessor, ClaimWorkflow
+from agent.domain.claims import LedgerCustomer, LedgerFee, LedgerTransaction
 from agent.domain.errors import AgentError
-from agent.domain.ports import AgentRuntime, ConversationStore, Embedder, Guardrail, Judge, KnowledgeBase, Tools
+from agent.domain.ports import (
+    AgentRuntime,
+    ClaimRepository,
+    ConversationStore,
+    Embedder,
+    EvalStore,
+    FeeLedger,
+    Guardrail,
+    Judge,
+    KnowledgeBase,
+    Tools,
+)
+from agent.infrastructure.api.claims_routes import VersionResponse, build_claims_router
+from agent.infrastructure.api.knowledge_routes import build_knowledge_router
 from agent.infrastructure.api.routes import agent_error_handler, build_router
+from agent.infrastructure.claims.ledger_tools import LedgerTools
+from agent.infrastructure.claims.refunds import LedgerRefundGateway
 from agent.infrastructure.config.settings import (
     AgentRuntimeKind,
     CosmosSettings,
@@ -35,12 +56,15 @@ from agent.infrastructure.llm.decision_client import DecisionClient
 from agent.infrastructure.llm.foundry_chat_model import FoundryChatModel
 from agent.infrastructure.llm.foundry_embedder import FoundryEmbedder
 from agent.infrastructure.mcp.mcp_tools import McpTools
+from agent.infrastructure.persistence.cosmos_claims import CosmosClaimRepository, CosmosEvalStore, CosmosFeeLedger
 from agent.infrastructure.persistence.cosmos_store import CosmosConversationStore
+from agent.infrastructure.persistence.in_memory_claims import InMemoryClaimRepository, InMemoryEvalStore, InMemoryFeeLedger
 from agent.infrastructure.persistence.in_memory_store import InMemoryConversationStore
-from agent.infrastructure.prompts.loader import load_prompt
+from agent.infrastructure.prompts.loader import PROMPTS_DIR, load_prompt
 from agent.infrastructure.search.azure_search_knowledge_base import AzureSearchKnowledgeBase
 from agent.infrastructure.search.qdrant_knowledge_base import QdrantKnowledgeBase
 from agent.infrastructure.skills.loader import load_skill
+from agent.infrastructure.tariff.loader import has_tariff, load_tariff
 
 logging.basicConfig(level=logging.INFO, format="%(levelname)s %(name)s: %(message)s")
 logging.getLogger("azure").setLevel(logging.WARNING)  # el SDK registra cada petición HTTP con sus headers en INFO
@@ -120,13 +144,71 @@ def build_store(cosmos: CosmosSettings) -> ConversationStore:
     if not cosmos.endpoint:
         log.info("Conversation store: memoria (se pierde al reiniciar)")
         return InMemoryConversationStore()
+    log.info("Conversation store: Cosmos DB %s/%s", cosmos.database, cosmos.container)
+    return CosmosConversationStore(cosmos_container(cosmos))
+
+
+def cosmos_container(cosmos: CosmosSettings):
     if not (cosmos.database and cosmos.container):
         raise RuntimeError("COSMOS_ENDPOINT requiere COSMOS_DATABASE y COSMOS_CONTAINER en .env.")
     # sin claves: la cuenta solo acepta Entra ID (az login en local, Managed Identity desplegado)
     client = CosmosClient(cosmos.endpoint, credential=DefaultAzureCredential())
-    container = client.get_database_client(cosmos.database).get_container_client(cosmos.container)
-    log.info("Conversation store: Cosmos DB %s/%s", cosmos.database, cosmos.container)
-    return CosmosConversationStore(container)
+    return client.get_database_client(cosmos.database).get_container_client(cosmos.container)
+
+
+@dataclass(frozen=True)
+class ClaimsBackend:
+    """Dónde viven los reclamos, el ledger sintético y las evaluaciones: Cosmos, o memoria en tests y sin Azure."""
+
+    claims: ClaimRepository
+    ledger: FeeLedger
+    evals: EvalStore
+
+
+def load_ledger_file(path: Path) -> InMemoryFeeLedger:
+    """El ledger sintético de dev/claims/ledger.json, en memoria. Sin el archivo (la imagen no lo lleva), vacío."""
+    if not path.is_file():
+        return InMemoryFeeLedger([], [], [])
+    raw = json.loads(path.read_text(encoding="utf-8"))
+    return InMemoryFeeLedger(
+        [LedgerCustomer.model_validate(item) for item in raw["customers"]],
+        [LedgerTransaction.model_validate(item) for item in raw["transactions"]],
+        [LedgerFee.model_validate(item) for item in raw["fees"]],
+    )
+
+
+def build_claims_backend(settings: Settings, in_memory: bool = False) -> ClaimsBackend:
+    if in_memory or not settings.cosmos.endpoint:
+        log.info("Reclamos: en memoria, ledger de %s", settings.claims.ledger_file)
+        return ClaimsBackend(InMemoryClaimRepository(), load_ledger_file(settings.claims.ledger_file), InMemoryEvalStore())
+    container = cosmos_container(settings.cosmos)
+    log.info("Reclamos: Cosmos DB %s/%s", settings.cosmos.database, settings.cosmos.container)
+    return ClaimsBackend(CosmosClaimRepository(container), CosmosFeeLedger(container), CosmosEvalStore(container))
+
+
+def claims_prompt(domain: str, name: str = "") -> str:
+    path = PROMPTS_DIR / "claims" / f"{domain}{'-' + name if name else ''}.md"
+    if not path.is_file():
+        raise RuntimeError(f"El dominio {domain} no tiene el prompt de reclamos {path.name}.")
+    return path.read_text(encoding="utf-8")
+
+
+def build_claim_processor(
+    settings: Settings,
+    backend: ClaimsBackend,
+    model: StructuredModel,
+    embedder: Embedder,
+    knowledge_base: KnowledgeBase,
+    tools: Tools | None,
+    guardrail: Guardrail | None,
+) -> ClaimProcessor:
+    analyzer = ClaimAnalyzer(
+        ledger=backend.ledger, model=model, embedder=embedder, knowledge_base=knowledge_base,
+        catalog=load_tariff(settings.domain), system_prompt=claims_prompt(settings.domain), top_k=settings.claims.top_k,
+        guardrail=guardrail, agent_version=settings.agent_version,
+    )
+    workflow = ClaimWorkflow(backend.claims, backend.ledger)
+    return ClaimProcessor(workflow, analyzer, LedgerRefundGateway(backend.ledger, tools))
 
 
 def configure_telemetry(settings: Settings) -> bool:
@@ -227,12 +309,48 @@ def create_app(
     knowledge_base: KnowledgeBase | None = None,
     tools: Tools | None = None,
     guardrail: Guardrail | None = None,
+    claims_backend: ClaimsBackend | None = None,  # en los tests, en memoria
+    claims_model: StructuredModel | None = None,  # en los tests, un fake con parse
 ) -> FastAPI:
     settings = settings or Settings()
-    if chat_model is None:  # tests: nunca telemetría
+    testing = chat_model is not None
+    if not testing:  # tests: nunca telemetría
         configure_telemetry(settings)
+    # se arman una vez y los comparten el chat del cliente, el análisis de reclamos y el asistente del analista
+    embedder = embedder or build_embedder(settings.foundry)
+    knowledge_base = knowledge_base or build_ready_knowledge_base(settings)
+    tools = tools or build_tools(settings.mcp, settings.domain)
+    if guardrail is None and not testing:
+        guardrail = build_guardrail(settings)
     chat_service = build_chat_service(settings, chat_model, embedder, knowledge_base, tools, guardrail)
     app = FastAPI(title=f"agent-{settings.domain}")
     app.include_router(build_router(chat_service))
+    app.include_router(build_knowledge_router(knowledge_base, embedder))
+    if settings.claims.enabled and has_tariff(settings.domain):
+        app.include_router(_claims_router(settings, chat_model, embedder, knowledge_base, tools, guardrail,
+                                          claims_backend, claims_model))
     app.add_exception_handler(AgentError, agent_error_handler)
     return app
+
+
+def _claims_router(
+    settings: Settings, chat_model: FoundryChatModel | None, embedder: Embedder, knowledge_base: KnowledgeBase,
+    tools: Tools | None, guardrail: Guardrail | None, backend: ClaimsBackend | None, claims_model: StructuredModel | None,
+):
+    testing = chat_model is not None
+    backend = backend or build_claims_backend(settings, in_memory=testing)
+    model = claims_model or (chat_model if testing else build_chat_model(settings.foundry, settings.claims.deployment))
+    processor = build_claim_processor(settings, backend, model, embedder, knowledge_base, tools, guardrail)
+    chat = chat_model or build_chat_model(settings.foundry)
+    # el asistente del analista: RAG y consultas al ledger. Sin tools de acción (no existen en LedgerTools) y sin el
+    # guardrail del cliente, calibrado para clientes: un analista pregunta por otros clientes todo el tiempo
+    analyst_chat = ChatService(
+        model=chat, rewriter=chat, embedder=embedder, knowledge_base=knowledge_base,
+        store=InMemoryConversationStore() if testing else build_store(settings.cosmos),
+        system_prompt=claims_prompt(settings.domain, "analyst"), max_turns=settings.max_turns, top_k=settings.search.top_k,
+        tools=LedgerTools(backend.ledger, backend.claims),
+    )
+    version = VersionResponse(version=settings.agent_version, domain=settings.domain, chat_model=settings.foundry.deployment,
+                              claims_model=settings.claims.deployment)
+    log.info("Reclamos: análisis con %s · versión %s", settings.claims.deployment, settings.agent_version)
+    return build_claims_router(processor, backend.claims, analyst_chat, version)

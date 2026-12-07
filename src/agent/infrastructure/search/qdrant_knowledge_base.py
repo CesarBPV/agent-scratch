@@ -47,10 +47,19 @@ class QdrantKnowledgeBase:
         with self._client() as client:
             return client.count(self.collection).count if client.collection_exists(self.collection) else 0
 
-    def search(self, text: str, vector: list[float], top_k: int) -> list[SearchHit]:
+    def chunks(self) -> list[Chunk]:
+        with self._client() as client:
+            if not client.collection_exists(self.collection):
+                return []
+            records, _ = client.scroll(self.collection, limit=MAX_CHUNKS_READ)
+        return [Chunk.model_validate(record.payload) for record in records]
+
+    def search(self, text: str, vector: list[float], top_k: int, as_of: date | None = None) -> list[SearchHit]:
         # un documento vencido no debe responder: se excluye antes de buscar, no después
-        expired = models.FieldCondition(key="valid_until", range=models.DatetimeRange(lt=date.today()))
-        still_valid = models.Filter(must_not=[expired])
+        expired = models.FieldCondition(key="valid_until", range=models.DatetimeRange(lt=as_of or date.today()))
+        # con as_of, tampoco lo que todavía no regía en esa fecha
+        not_yet = [models.FieldCondition(key="valid_from", range=models.DatetimeRange(gt=as_of))] if as_of else []
+        still_valid = models.Filter(must_not=[expired, *not_yet])
         with self._client() as client:
             if not client.collection_exists(self.collection):
                 return []

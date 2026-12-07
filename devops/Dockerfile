@@ -53,6 +53,7 @@ COPY --from=builder --chown=app:app /app/.venv /app/.venv
 ENV PATH="/app/.venv/bin:$PATH" \
     PYTHONUNBUFFERED=1 \
     DOMAIN=$DOMAIN \
+    AGENT_VERSION=$GIT_SHA \
     FOUNDRY_AUTH_PROVIDER=entra_id \
     KNOWLEDGE_BASE=azure_search \
     AGENT_RUNTIME=agent_framework \

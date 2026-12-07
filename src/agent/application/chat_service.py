@@ -127,11 +127,11 @@ class ChatService:
         ]
         self.max_tool_rounds = skill.max_tool_rounds if skill else MAX_TOOL_ROUNDS
 
-    def handle(self, session_id: str, message: str) -> AgentTurn:
-        *_, turn = self.handle_stream(session_id, message)
+    def handle(self, session_id: str, message: str, context: str | None = None) -> AgentTurn:
+        *_, turn = self.handle_stream(session_id, message, context)
         return turn
 
-    def handle_stream(self, session_id: str, message: str) -> Iterator[TurnEvent]:
+    def handle_stream(self, session_id: str, message: str, context: str | None = None) -> Iterator[TurnEvent]:
         """Entrega la respuesta mientras el modelo la escribe; el último evento es el AgentTurn.
 
         Reescribir y buscar ocurren aquí mismo, antes de devolver los eventos: si fallan, el AgentError sale de inmediato
@@ -147,7 +147,7 @@ class ChatService:
                     # S12: no se busca, no se llama al modelo ni a las tools, y el ataque no queda en el historial
                     log.warning("trayectoria %s: bloqueado por el guardrail de entrada", session_id)
                     return _traced(span, _streamed(_refusal(GuardLayer.INPUT)))
-                prepared = self._prepare(session_id, message)  # la búsqueda queda dentro del turno
+                prepared = self._prepare(session_id, message, context)  # la búsqueda queda dentro del turno
         except Exception as error:
             _failed(span, error)
             span.end()
@@ -196,7 +196,8 @@ class ChatService:
             system.append({"role": "system", "content": self.skill.instructions})
         return system
 
-    def _prepare(self, session_id: str, message: str) -> PreparedTurn:
+    def _prepare(self, session_id: str, message: str, extra: str | None = None) -> PreparedTurn:
+        """extra: contexto de este turno que no queda en el historial (p. ej. el expediente abierto del analista)."""
         user: Message = {"role": "user", "content": message}
         recent = self.store.get(session_id)[-self.max_turns * 2 :]
 
@@ -207,7 +208,8 @@ class ChatService:
         hits = self.knowledge_base.search(query, self.embedder.embed([query])[0], self.top_k)
 
         context: Message = {"role": "system", "content": _context_message(hits)}
-        messages = [*self._system(), *recent, context, user]
+        turn_context: list[Message] = [{"role": "system", "content": extra}] if extra else []
+        messages = [*self._system(), *turn_context, *recent, context, user]
         return PreparedTurn(user=user, messages=messages, hits=hits, rewrite_usage=rewrite_usage)
 
     def _answer(

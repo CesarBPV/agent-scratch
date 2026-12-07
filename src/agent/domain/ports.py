@@ -1,8 +1,21 @@
 """Puertos: lo que el dominio necesita del mundo exterior. Las implementaciones viven en infrastructure."""
 
 from collections.abc import Callable, Iterator
+from datetime import date
 from typing import Protocol
 
+from agent.domain.claims import (
+    CaseEvent,
+    Claim,
+    ClaimStatus,
+    EvalCaseResult,
+    EvalRun,
+    EvalSchedule,
+    LedgerCustomer,
+    LedgerFee,
+    LedgerTransaction,
+    Resolution,
+)
 from agent.domain.evaluation import Verdict
 from agent.domain.guardrail import GuardVerdict
 from agent.domain.knowledge import Chunk, Citation, SearchHit
@@ -91,8 +104,16 @@ class KnowledgeBase(Protocol):
 
     def count(self) -> int: ...
 
-    def search(self, text: str, vector: list[float], top_k: int) -> list[SearchHit]:
-        """Los top_k chunks vigentes más relevantes para la pregunta, del más al menos relevante."""
+    def chunks(self) -> list[Chunk]:
+        """Todos los chunks indexados, sin vectores: para explorar la base desde el backoffice."""
+        ...
+
+    def search(self, text: str, vector: list[float], top_k: int, as_of: date | None = None) -> list[SearchHit]:
+        """Los top_k chunks vigentes más relevantes para la pregunta, del más al menos relevante.
+
+        as_of: la fecha en la que deben estar vigentes (un reclamo pregunta por el tarifario del día del cobro). Sin
+        as_of, hoy.
+        """
         ...
 
 
@@ -112,3 +133,59 @@ class Guardrail(Protocol):
     def check_output(self, message: str, answer: str) -> GuardVerdict:
         """Antes de guardar y entregar la respuesta: una fuga no llega al cliente."""
         ...
+
+class FeeLedger(Protocol):
+    """El core bancario visto por los reclamos: clientes, operaciones y comisiones cobradas. Sintético, en Cosmos."""
+
+    def customers(self) -> list[LedgerCustomer]: ...
+    def customer(self, customer_id: str) -> LedgerCustomer | None: ...
+    def fees(self, customer_id: str) -> list[LedgerFee]: ...
+    def fee(self, customer_id: str, fee_id: str) -> LedgerFee | None: ...
+    def transactions(self, customer_id: str) -> list[LedgerTransaction]: ...
+    def save_fee(self, fee: LedgerFee) -> None: ...
+
+
+class ClaimRepository(Protocol):
+    """Los expedientes y su línea de tiempo. save con etag es concurrencia optimista: si otro lo cambió, CONFLICT."""
+
+    def get(self, claim_id: str) -> Claim | None: ...
+    def find(self, statuses: set[ClaimStatus] | None = None, customer_id: str | None = None, limit: int = 500) -> list[Claim]: ...
+    def create(self, claim: Claim) -> Claim: ...
+    def save(self, claim: Claim) -> Claim:
+        """Guarda si nadie lo cambió desde que se leyó (claim.etag); devuelve el expediente con su etag nuevo."""
+        ...
+
+    def add_events(self, events: list[CaseEvent]) -> None: ...
+    def events(self, claim_id: str) -> list[CaseEvent]: ...
+
+
+class RefundGateway(Protocol):
+    """Ejecuta la devolución en el banco. Solo la llama el código después de la aprobación del analista."""
+
+    def refund(self, fee: LedgerFee, amount: float, reason: str) -> Resolution: ...
+
+
+class EvalStore(Protocol):
+    """Corridas de evaluación, sus resultados por caso y el horario de las programadas."""
+
+    def save_run(self, run: EvalRun) -> None: ...
+    def get_run(self, run_id: str) -> EvalRun | None: ...
+    def runs(self, limit: int = 50) -> list[EvalRun]: ...
+    def save_results(self, results: list[EvalCaseResult]) -> None: ...
+    def results(self, run_id: str) -> list[EvalCaseResult]: ...
+    def schedule(self) -> EvalSchedule: ...
+    def save_schedule(self, schedule: EvalSchedule) -> EvalSchedule: ...
+
+
+class WorkQueue(Protocol):
+    """Una cola de trabajo con entrega al menos una vez: un mensaje que no se borra vuelve a aparecer."""
+
+    def send(self, body: dict) -> None: ...
+    def receive(self, max_messages: int, visibility_timeout_s: int) -> list["QueuedMessage"]: ...
+    def delete(self, message: "QueuedMessage") -> None: ...
+    def depth(self) -> int: ...
+
+
+class QueuedMessage(Protocol):
+    body: dict
+    dequeue_count: int

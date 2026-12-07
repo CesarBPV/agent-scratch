@@ -54,6 +54,11 @@ El mock de Foundry, el agente y el chat corren cada uno en su propia terminal. `
 
 El paso a paso de cada sesión (configuración, ejecución, pruebas y problemas frecuentes) está en el repo de labs del workshop.
 
+### Proyecto final: reclamos por comisiones
+
+El sistema de reclamos (agente, cola, worker, backoffice y app del cliente) se levanta con
+[docs/CORRER-LOCAL.md](docs/CORRER-LOCAL.md). Qué hace y cómo decide: [docs/RECLAMOS.md](docs/RECLAMOS.md).
+
 ## Arquitectura
 
 ```

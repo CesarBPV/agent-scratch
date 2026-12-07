@@ -61,12 +61,18 @@ class AzureSearchKnowledgeBase:
         with _search_errors():
             return self.client.get_document_count() if self._exists() else 0
 
-    def search(self, text: str, vector: list[float], top_k: int) -> list[SearchHit]:
+    def chunks(self) -> list[Chunk]:
+        with _search_errors():
+            if not self._exists():
+                return []
+            return [from_document(document) for document in self.client.search(search_text="*", select=FIELDS_WITHOUT_VECTOR)]
+
+    def search(self, text: str, vector: list[float], top_k: int, as_of: date | None = None) -> list[SearchHit]:
         with _search_errors():
             results = self.client.search(
                 search_text=text,
                 vector_queries=[VectorizedQuery(vector=vector, k_nearest_neighbors=VECTOR_NEIGHBORS, fields="content_vector")],
-                filter=still_valid_filter(date.today()),
+                filter=in_force_filter(as_of) if as_of else still_valid_filter(date.today()),
                 query_type="semantic",
                 semantic_configuration_name="default",
                 select=FIELDS_WITHOUT_VECTOR,
@@ -88,6 +94,12 @@ class AzureSearchKnowledgeBase:
 def still_valid_filter(today: date) -> str:
     """Filtro OData: deja fuera los chunks vencidos antes de buscar."""
     return f"valid_until eq null or valid_until ge {today.isoformat()}T00:00:00Z"
+
+
+def in_force_filter(on: date) -> str:
+    """Filtro OData: solo los chunks vigentes en una fecha dada, p. ej. el tarifario del día de un cobro."""
+    day = f"{on.isoformat()}T00:00:00Z"
+    return f"(valid_from eq null or valid_from le {day}) and (valid_until eq null or valid_until ge {day})"
 
 
 def to_document(chunk: Chunk) -> dict[str, Any]:

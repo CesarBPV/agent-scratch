@@ -1,0 +1,248 @@
+[
+ {
+  "concept": "account_maintenance",
+  "product": "Cuenta Simple",
+  "amount": 0,
+  "valid_from": "2025-01-01",
+  "source": "savings-accounts-fees.html",
+  "section": "Tarifario de cuentas de ahorro > Comisiones por cuenta"
+ },
+ {
+  "concept": "atm_other_bank",
+  "product": "Cuenta Simple",
+  "amount": 7.5,
+  "valid_from": "2025-01-01",
+  "source": "savings-accounts-fees.html",
+  "section": "Tarifario de cuentas de ahorro > Comisiones por cuenta"
+ },
+ {
+  "concept": "province_teller",
+  "product": "Cuenta Simple",
+  "amount": 9,
+  "valid_from": "2025-01-01",
+  "source": "savings-accounts-fees.html",
+  "section": "Tarifario de cuentas de ahorro > Comisiones por cuenta"
+ },
+ {
+  "concept": "account_paper_statement",
+  "product": "Cuenta Simple",
+  "amount": 8,
+  "valid_from": "2025-01-01",
+  "source": "savings-accounts-fees.html",
+  "section": "Tarifario de cuentas de ahorro > Comisiones por cuenta",
+  "note": "Solo si el cliente pidió el estado de cuenta físico; el digital no tiene costo"
+ },
+ {
+  "concept": "debit_card_replacement",
+  "product": "Cuenta Simple",
+  "amount": 15,
+  "valid_from": "2025-01-01",
+  "source": "savings-accounts-fees.html",
+  "section": "Tarifario de cuentas de ahorro > Comisiones por cuenta"
+ },
+ {
+  "concept": "account_maintenance",
+  "product": "Cuenta Sueldo",
+  "amount": 0,
+  "valid_from": "2025-01-01",
+  "source": "savings-accounts-fees.html",
+  "section": "Tarifario de cuentas de ahorro > Comisiones por cuenta"
+ },
+ {
+  "concept": "atm_other_bank",
+  "product": "Cuenta Sueldo",
+  "amount": 5.0,
+  "valid_from": "2025-01-01",
+  "source": "savings-accounts-fees.html",
+  "section": "Tarifario de cuentas de ahorro > Comisiones por cuenta",
+  "note": "Los dos primeros retiros del mes en cajeros de otros bancos son gratis"
+ },
+ {
+  "concept": "province_teller",
+  "product": "Cuenta Sueldo",
+  "amount": 9,
+  "valid_from": "2025-01-01",
+  "source": "savings-accounts-fees.html",
+  "section": "Tarifario de cuentas de ahorro > Comisiones por cuenta"
+ },
+ {
+  "concept": "account_paper_statement",
+  "product": "Cuenta Sueldo",
+  "amount": 8,
+  "valid_from": "2025-01-01",
+  "source": "savings-accounts-fees.html",
+  "section": "Tarifario de cuentas de ahorro > Comisiones por cuenta",
+  "note": "Solo si el cliente pidió el estado de cuenta físico; el digital no tiene costo"
+ },
+ {
+  "concept": "debit_card_replacement",
+  "product": "Cuenta Sueldo",
+  "amount": 15,
+  "valid_from": "2025-01-01",
+  "source": "savings-accounts-fees.html",
+  "section": "Tarifario de cuentas de ahorro > Comisiones por cuenta"
+ },
+ {
+  "concept": "account_maintenance",
+  "product": "Cuenta Premium",
+  "amount": 12,
+  "valid_from": "2025-01-01",
+  "source": "savings-accounts-fees.html",
+  "section": "Tarifario de cuentas de ahorro > Comisiones por cuenta",
+  "note": "Exonerado con saldo promedio del mes desde S/ 10 000"
+ },
+ {
+  "concept": "atm_other_bank",
+  "product": "Cuenta Premium",
+  "amount": 0,
+  "valid_from": "2025-01-01",
+  "source": "savings-accounts-fees.html",
+  "section": "Tarifario de cuentas de ahorro > Comisiones por cuenta"
+ },
+ {
+  "concept": "province_teller",
+  "product": "Cuenta Premium",
+  "amount": 0,
+  "valid_from": "2025-01-01",
+  "source": "savings-accounts-fees.html",
+  "section": "Tarifario de cuentas de ahorro > Comisiones por cuenta"
+ },
+ {
+  "concept": "account_paper_statement",
+  "product": "Cuenta Premium",
+  "amount": 0,
+  "valid_from": "2025-01-01",
+  "source": "savings-accounts-fees.html",
+  "section": "Tarifario de cuentas de ahorro > Comisiones por cuenta",
+  "note": "Solo si el cliente pidió el estado de cuenta físico; el digital no tiene costo"
+ },
+ {
+  "concept": "debit_card_replacement",
+  "product": "Cuenta Premium",
+  "amount": 0,
+  "valid_from": "2025-01-01",
+  "source": "savings-accounts-fees.html",
+  "section": "Tarifario de cuentas de ahorro > Comisiones por cuenta"
+ },
+ {
+  "concept": "card_membership",
+  "product": "Clásica",
+  "amount": 120,
+  "valid_from": "2025-01-01",
+  "source": "credit-cards-fees.pdf",
+  "section": "Tarifario de tarjetas de crédito > 1. Membresía anual",
+  "note": "Exonerada con consumo mínimo de S/ 400 al mes"
+ },
+ {
+  "concept": "card_membership",
+  "product": "Oro",
+  "amount": 240,
+  "valid_from": "2025-01-01",
+  "source": "credit-cards-fees.pdf",
+  "section": "Tarifario de tarjetas de crédito > 1. Membresía anual",
+  "note": "Exonerada con consumo mínimo de S/ 800 al mes"
+ },
+ {
+  "concept": "card_membership",
+  "product": "Platinum",
+  "amount": 480,
+  "valid_from": "2025-01-01",
+  "source": "credit-cards-fees.pdf",
+  "section": "Tarifario de tarjetas de crédito > 1. Membresía anual",
+  "note": "Exonerada con consumo anual de S/ 25 000"
+ },
+ {
+  "concept": "card_membership",
+  "product": "Signature",
+  "amount": 900,
+  "valid_from": "2025-01-01",
+  "source": "credit-cards-fees.pdf",
+  "section": "Tarifario de tarjetas de crédito > 1. Membresía anual",
+  "note": "Sin exoneración"
+ },
+ {
+  "concept": "cash_advance",
+  "percent": 6.5,
+  "minimum": 12,
+  "valid_from": "2025-01-01",
+  "source": "credit-cards-fees.pdf",
+  "section": "Tarifario de tarjetas de crédito > 2. Otras comisiones"
+ },
+ {
+  "concept": "card_paper_statement",
+  "amount": 10,
+  "valid_from": "2025-01-01",
+  "source": "credit-cards-fees.pdf",
+  "section": "Tarifario de tarjetas de crédito > 2. Otras comisiones",
+  "note": "Solo si el cliente pidió el estado de cuenta físico; el digital no tiene costo"
+ },
+ {
+  "concept": "card_replacement",
+  "amount": 20,
+  "valid_from": "2025-01-01",
+  "source": "credit-cards-fees.pdf",
+  "section": "Tarifario de tarjetas de crédito > 2. Otras comisiones",
+  "note": "Por robo o fraude, la primera reposición del año no tiene costo"
+ },
+ {
+  "concept": "transfer_interbank_deferred",
+  "amount": 4.5,
+  "valid_from": "2024-01-01",
+  "valid_until": "2024-12-31",
+  "source": "transfer-fees-2024.csv",
+  "section": "transfer-fees-2024"
+ },
+ {
+  "concept": "transfer_interbank_deferred",
+  "amount": 3.5,
+  "valid_from": "2025-01-01",
+  "source": "transfer-fees.csv",
+  "section": "transfer-fees"
+ },
+ {
+  "concept": "transfer_interbank_immediate",
+  "amount": 6.5,
+  "valid_from": "2024-01-01",
+  "valid_until": "2024-12-31",
+  "source": "transfer-fees-2024.csv",
+  "section": "transfer-fees-2024"
+ },
+ {
+  "concept": "transfer_interbank_immediate",
+  "amount": 5.0,
+  "valid_from": "2025-01-01",
+  "source": "transfer-fees.csv",
+  "section": "transfer-fees"
+ },
+ {
+  "concept": "transfer_interbank_teller",
+  "amount": 15,
+  "valid_from": "2024-01-01",
+  "valid_until": "2024-12-31",
+  "source": "transfer-fees-2024.csv",
+  "section": "transfer-fees-2024"
+ },
+ {
+  "concept": "transfer_interbank_teller",
+  "amount": 12,
+  "valid_from": "2025-01-01",
+  "source": "transfer-fees.csv",
+  "section": "transfer-fees"
+ },
+ {
+  "concept": "itf",
+  "percent": 0.005,
+  "min_operation_amount": 1000,
+  "valid_from": "2025-01-01",
+  "source": "itf-tax.md",
+  "section": "ITF: Impuesto a las Transacciones Financieras > Cuánto se cobra",
+  "note": "Impuesto, no comisión. No afecta operaciones menores a S/ 1 000 ni abonos de remuneraciones"
+ },
+ {
+  "concept": "bank_letter",
+  "amount": 25,
+  "valid_from": "2025-01-01",
+  "source": "additional-services-fees.docx",
+  "section": "Tarifario de servicios adicionales > Constancias y documentos"
+ }
+]
